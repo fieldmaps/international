@@ -13,7 +13,7 @@ from ._04d_parquet import catalog_parquet
 
 logger = getLogger(__name__)
 
-# tylertoo reads at most 64 MiB per row, geometry and attributes decoded.
+# Half of tylertoo's 64 MiB decoded-row limit, as headroom for decoding.
 _MAX_ROW_BYTES = 32 << 20
 
 
