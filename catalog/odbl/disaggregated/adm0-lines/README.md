@@ -4,30 +4,47 @@ Land boundary lines between admin level 0 areas. Coastlines are not included. Di
 
 ## Spatial Coverage
 
-- **Bounding Box**: [-141.0018584, -54.8939119, 141.022151, 70.0922932]
+- **Bounding Box**: [-141.0018583, -55.1536715, 141.022151, 70.0922932]
 
 ## Temporal Coverage
 
 - **Start**: open
 - **End**: ongoing
 
+## Schema
+
+| Column | Type | Description |
+|--------|------|-------------|
+| geometry | binary |  |
+| a_iso3 | string |  |
+| b_iso3 | string |  |
+| level | int32 |  |
+| line_id | int64 |  |
+| rank | int64 |  |
+| label | string |  |
+| status | string |  |
+| notes | string |  |
+| line_type | string |  |
+| wld_date | date32[day] |  |
+| wld_update | date32[day] |  |
+| wld_land | string |  |
+| wld_view | string |  |
+
 ## Files
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_lines.pmtiles | 1.7 MB | 12206c30b3e5... |
-| ./adm0_lines.parquet | 35.6 MB | 12207c061b14... |
-| ./adm0_lines.pmtiles | 1.7 MB | 12206c30b3e5... |
-| ./styles/default.json | 446 B | 1220042e288c... |
+| ./adm0_lines.parquet | 41.8 MB | 1220472b2cc9... |
+| ./adm0_lines.pmtiles | 30.2 MB | 1220bbd78082... |
 | ./adm0_lines.thumb.jpg | 9.4 KB | 122021763f25... |
-| ./README.md | 1.2 KB | 12203a185886... |
+| ./styles/default.json | 446 B | 1220042e288c... |
 
 ## Quick Start
 
 ```python
 import geopandas as gpd
 
-gdf = gpd.read_parquet("./adm0_lines.pmtiles")
+gdf = gpd.read_parquet("./adm0_lines.parquet")
 print(gdf.head())
 ```
 

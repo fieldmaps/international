@@ -2,6 +2,26 @@
 
 Admin level 0 boundaries built from the U.S. Department of State's LSIB boundary lines combined with either State Department World Polygons (CC0) or OpenStreetMap land polygons (ODbL). Each source comes in a humanitarian and a disaggregated view, as GeoParquet polygons, lines and points with PMTiles. Catalog metadata is CC0-1.0; data licenses are set per folder: cc0/ is CC0-1.0, odbl/ is ODbL-1.0.
 
+## Access
+
+Each file downloads from `https://data.source.coop/fieldmaps/international/{license}/{view}/adm0-{type}/adm0_{type}.parquet`. `{license}` is `cc0` or `odbl`, `{view}` is `humanitarian` or `disaggregated`, and `{type}` is `polygons`, `lines` or `points`. Files from `cc0/` and `odbl/` combined in one output fall under ODbL. GeoParquet and PMTiles support HTTP range requests, so tools can read them in place.
+
+```sh
+curl -O https://data.source.coop/fieldmaps/international/cc0/humanitarian/adm0-polygons/adm0_polygons.parquet
+```
+
+DuckDB fetches only the columns and row groups a query needs. Polygons hold one area per row group. This query reads Kenya from the 723 MB file in about 2 seconds:
+
+```sql
+INSTALL spatial;
+LOAD spatial;
+SELECT iso3, adm0_name, geometry
+FROM 'https://data.source.coop/fieldmaps/international/cc0/humanitarian/adm0-polygons/adm0_polygons.parquet'
+WHERE iso3 = 'KEN';
+```
+
+The `.pmtiles` file beside each GeoParquet streams map tiles the same way.
+
 ## Attribution
 
 U.S. Department of State, FieldMaps
