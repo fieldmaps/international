@@ -43,8 +43,8 @@ Admin level 0 areas, one feature per row group, so filtering on `iso3` or `adm0_
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_polygons.parquet | 722.8 MB | 12203f888f40... |
-| ./adm0_polygons.pmtiles | 426.9 MB | 1220c63982a6... |
+| ./adm0_polygons.parquet | 723.2 MB | 12204665af33... |
+| ./adm0_polygons.pmtiles | 409.7 MB | 1220585e1093... |
 | ./adm0_polygons.thumb.jpg | 15.6 KB | 1220898f2f9a... |
 | ./styles/default.json | 471 B | 1220b6aea724... |
 

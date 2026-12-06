@@ -44,7 +44,7 @@ One label point per admin level 0 area. Disaggregated view: disputed and autonom
 | File | Size | Checksum |
 |------|------|----------|
 | ./adm0_points.parquet | 23.1 KB | 12207440e2f4... |
-| ./adm0_points.pmtiles | 1013.9 KB | 122046365bd0... |
+| ./adm0_points.pmtiles | 949.8 KB | 1220a9b02cc7... |
 | ./adm0_points.thumb.jpg | 8.0 KB | 1220739195c7... |
 | ./styles/default.json | 460 B | 1220e3e5ed54... |
 

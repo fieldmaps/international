@@ -4,7 +4,7 @@ Admin level 0 areas, one feature per row group, so filtering on `iso3` or `adm0_
 
 ## Spatial Coverage
 
-- **Bounding Box**: [-180.0, -85.0511287, 180.0, 83.6651126]
+- **Bounding Box**: [-180.0, -85.0511287, 180.0, 83.6725104]
 
 ## Temporal Coverage
 
@@ -43,8 +43,8 @@ Admin level 0 areas, one feature per row group, so filtering on `iso3` or `adm0_
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_polygons.parquet | 748.8 MB | 1220800841ee... |
-| ./adm0_polygons.pmtiles | 412.6 MB | 122071444868... |
+| ./adm0_polygons.parquet | 749.5 MB | 122048837f20... |
+| ./adm0_polygons.pmtiles | 404.2 MB | 12203a9aa988... |
 | ./adm0_polygons.thumb.jpg | 15.8 KB | 122038c632c7... |
 | ./styles/default.json | 471 B | 1220b6aea724... |
 

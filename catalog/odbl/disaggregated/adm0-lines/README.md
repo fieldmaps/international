@@ -34,8 +34,8 @@ Land boundary lines between admin level 0 areas. Coastlines are not included. Di
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_lines.parquet | 41.8 MB | 1220472b2cc9... |
-| ./adm0_lines.pmtiles | 30.2 MB | 1220bbd78082... |
+| ./adm0_lines.parquet | 41.8 MB | 1220717490c4... |
+| ./adm0_lines.pmtiles | 26.9 MB | 12205b2114a6... |
 | ./adm0_lines.thumb.jpg | 9.4 KB | 122021763f25... |
 | ./styles/default.json | 446 B | 1220042e288c... |
 

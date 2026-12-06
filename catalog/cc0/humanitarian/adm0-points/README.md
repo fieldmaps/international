@@ -44,7 +44,7 @@ One label point per admin level 0 area. Humanitarian view: disputed and autonomo
 | File | Size | Checksum |
 |------|------|----------|
 | ./adm0_points.parquet | 20.2 KB | 122051d87332... |
-| ./adm0_points.pmtiles | 833.0 KB | 122036bf2aab... |
+| ./adm0_points.pmtiles | 781.7 KB | 1220d8aeeaca... |
 | ./adm0_points.thumb.jpg | 8.0 KB | 1220e8e7986f... |
 | ./styles/default.json | 460 B | 1220e3e5ed54... |
 
