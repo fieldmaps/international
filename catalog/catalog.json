@@ -2,7 +2,7 @@
   "type": "Catalog",
   "id": "international",
   "stac_version": "1.1.0",
-  "description": "Admin level 0 boundaries built from the U.S. Department of State's LSIB boundary lines combined with either State Department World Polygons (CC0) or OpenStreetMap land polygons (ODbL). Each source comes in a humanitarian and a disaggregated view, as GeoParquet polygons, lines and points with PMTiles. Catalog metadata is CC0-1.0; data licenses are set per folder: cc0/ is CC0-1.0, odbl/ is ODbL-1.0.",
+  "description": "Admin level 0 boundaries built from the U.S. Department of State's LSIB boundary lines combined with either State Department World Polygons (CC0) or OpenStreetMap land polygons (ODbL). Each source comes in a humanitarian and a disaggregated view, as GeoParquet polygons, lines and points with PMTiles. Catalog metadata is CC0-1.0; data licenses are set per folder: cc0/ is CC0-1.0, odbl/ is ODbL-1.0.\n\n## Access\n\nEach file downloads from `https://data.source.coop/fieldmaps/international/{license}/{view}/adm0-{type}/adm0_{type}.parquet`. `{license}` is `cc0` or `odbl`, `{view}` is `humanitarian` or `disaggregated`, and `{type}` is `polygons`, `lines` or `points`. Files from `cc0/` and `odbl/` combined in one output fall under ODbL. GeoParquet and PMTiles support HTTP range requests, so tools can read them in place.\n\n```sh\ncurl -O https://data.source.coop/fieldmaps/international/cc0/humanitarian/adm0-polygons/adm0_polygons.parquet\n```\n\nDuckDB fetches only the columns and row groups a query needs. Polygons hold one area per row group. This query reads Kenya from the 723 MB file in about 2 seconds:\n\n```sql\nINSTALL spatial;\nLOAD spatial;\nSELECT iso3, adm0_name, geometry\nFROM 'https://data.source.coop/fieldmaps/international/cc0/humanitarian/adm0-polygons/adm0_polygons.parquet'\nWHERE iso3 = 'KEN';\n```\n\nThe `.pmtiles` file beside each GeoParquet streams map tiles the same way.",
   "links": [
     {
       "rel": "self",
@@ -53,7 +53,7 @@
   ],
   "title": "FieldMaps International Administrative Boundaries",
   "stac_extensions": [
-    "https://schemas.portolan-sdi.org/portolan/v0.2.0/schema.json"
+    "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json"
   ],
   "updated": "2026-10-07T01:41:23Z"
 }

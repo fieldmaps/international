@@ -4,22 +4,49 @@ One label point per admin level 0 area. Disaggregated view: disputed and autonom
 
 ## Spatial Coverage
 
-- **Bounding Box**: [-177.3784925, -77.9021863, 177.9949951, 80.8268285]
+- **Bounding Box**: [-179.0909988, -77.9021863, 177.9949951, 80.8268285]
 
 ## Temporal Coverage
 
 - **Start**: open
 - **End**: ongoing
 
+## Schema
+
+| Column | Type | Description |
+|--------|------|-------------|
+| geometry | binary |  |
+| adm0_id | string |  |
+| adm0_src | string |  |
+| adm0_name | string |  |
+| adm0_name1 | string |  |
+| adm0_name2 | double |  |
+| isonum | int64 |  |
+| iso2 | string |  |
+| iso3 | string |  |
+| iso3_grp | string |  |
+| region3_cd | int64 |  |
+| region3_nm | string |  |
+| region2_cd | int64 |  |
+| region2_nm | string |  |
+| region1_cd | int64 |  |
+| region1_nm | string |  |
+| status_cd | int64 |  |
+| status_nm | string |  |
+| wld_date | date32[day] |  |
+| wld_update | date32[day] |  |
+| wld_land | string |  |
+| wld_view | string |  |
+| wld_notes | string |  |
+
 ## Files
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_points.parquet | 26.7 KB | 1220b5432cdb... |
-| ./adm0_points.pmtiles | 287.4 KB | 122033fc8ee6... |
-| ./styles/default.json | 460 B | 1220e3e5ed54... |
+| ./adm0_points.parquet | 23.1 KB | 1220866c9c96... |
+| ./adm0_points.pmtiles | 961.8 KB | 122001293261... |
 | ./adm0_points.thumb.jpg | 8.0 KB | 1220038f8cbe... |
-| ./README.md | 1.1 KB | 1220f857fc61... |
+| ./styles/default.json | 460 B | 1220e3e5ed54... |
 
 ## Quick Start
 

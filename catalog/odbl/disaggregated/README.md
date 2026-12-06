@@ -14,7 +14,7 @@ Disputed and autonomous areas are separate features: Abkhazia, Ajaria, Vojvodina
 
 **Spatial Extent**
 
-- West: -177.3785, South: -77.9022, East: 177.9950, North: 80.8268
+- West: -180.0000, South: -85.0511, East: 180.0000, North: 83.6725
 
 ---
 

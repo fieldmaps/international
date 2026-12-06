@@ -1,16 +1,38 @@
 """Build PMTiles with tylertoo and register each collection with portolan."""
 
 from logging import getLogger
+from pathlib import Path
 
 import tylertoo
 from duckdb import DuckDBPyConnection
 
-from app.config import args, catalog_dir, geoms, tmp_dir, world_views
+from app.config import PARQUET_OPTS, args, catalog_dir, geoms, tmp_dir, world_views
 
 from . import fieldmaps_publish
 from ._04d_parquet import catalog_parquet
 
 logger = getLogger(__name__)
+
+# Half of tylertoo's 64 MiB decoded-row limit, as headroom for decoding.
+_MAX_ROW_BYTES = 32 << 20
+
+
+def _tiling_input(conn: DuckDBPyConnection, parquet: Path, split: Path) -> Path:
+    """Return parquet, or split with each oversized row split into parts."""
+    big = f"octet_length(ST_AsWKB(geometry)) > {_MAX_ROW_BYTES}"
+    n = conn.execute(f"SELECT count(*) FROM '{parquet}' WHERE {big}").fetchall()[0][0]
+    if not n:
+        return parquet
+    conn.execute(f"""--sql
+        COPY (
+            SELECT * FROM '{parquet}' WHERE NOT ({big})
+            UNION ALL BY NAME
+            SELECT * EXCLUDE (geometry), unnest(ST_Dump(geometry)).geom AS geometry
+            FROM '{parquet}' WHERE {big}
+        ) TO '{split}' {PARQUET_OPTS}
+    """)
+    logger.info("%s: %d row(s) split into parts for tiling", parquet, n)
+    return split
 
 
 def main(conn: DuckDBPyConnection, land: str) -> None:
@@ -20,9 +42,10 @@ def main(conn: DuckDBPyConnection, land: str) -> None:
             parquet = catalog_parquet(land, wld, geom)
             overview = tmp_dir / f"{land}/{wld}/adm0_{geom}_overview.parquet"
             overview.parent.mkdir(parents=True, exist_ok=True)
+            split = overview.with_name(f"adm0_{geom}_split.parquet")
             # Every boundary at every zoom: only sub-pixel simplification drops detail.
             tylertoo.overview(
-                str(parquet),
+                str(_tiling_input(conn, parquet, split)),
                 str(overview),
                 max_zoom=12,
                 density_drop=False,
@@ -38,6 +61,7 @@ def main(conn: DuckDBPyConnection, land: str) -> None:
                 tile_size_limit=None,
             )
             overview.unlink()
+            split.unlink(missing_ok=True)
             wld_date = conn.execute(
                 f"SELECT max(wld_date) FROM read_parquet('{parquet}')"
             ).fetchall()[0][0]

@@ -69,7 +69,9 @@ def _download_file(output: Path, url: str) -> None:
 @_retry
 def _fetch_lsib(lsib: Path) -> None:
     with Client(timeout=Timeout(60, connect=30)) as client:
-        r = client.get(LSIB_META_URL, headers={"Accept": "application/xml"})
+        # geonetwork returns 403 to the default python-httpx User-Agent.
+        headers = {"Accept": "application/xml", "User-Agent": "fieldmaps-international"}
+        r = client.get(LSIB_META_URL, headers=headers)
         r.raise_for_status()
     el = ET.fromstring(r.text).find(  # noqa: S314
         ".//gmd:CI_Citation/gmd:date/gmd:CI_Date/gmd:date/gco:Date", LSIB_NS

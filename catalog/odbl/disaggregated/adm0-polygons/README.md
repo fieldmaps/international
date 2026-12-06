@@ -4,22 +4,49 @@ Admin level 0 areas, one feature per row group, so filtering on `iso3` or `adm0_
 
 ## Spatial Coverage
 
-- **Bounding Box**: [-180.0, -85.0511287, 180.0000001, 83.6651126]
+- **Bounding Box**: [-180.0, -85.0511287, 180.0, 83.6725104]
 
 ## Temporal Coverage
 
 - **Start**: open
 - **End**: ongoing
 
+## Schema
+
+| Column | Type | Description |
+|--------|------|-------------|
+| geometry | binary |  |
+| adm0_id | string |  |
+| adm0_src | string |  |
+| adm0_name | string |  |
+| adm0_name1 | string |  |
+| adm0_name2 | double |  |
+| isonum | int64 |  |
+| iso2 | string |  |
+| iso3 | string |  |
+| iso3_grp | string |  |
+| region3_cd | int64 |  |
+| region3_nm | string |  |
+| region2_cd | int64 |  |
+| region2_nm | string |  |
+| region1_cd | int64 |  |
+| region1_nm | string |  |
+| status_cd | int64 |  |
+| status_nm | string |  |
+| wld_date | date32[day] |  |
+| wld_update | date32[day] |  |
+| wld_land | string |  |
+| wld_view | string |  |
+| wld_notes | string |  |
+
 ## Files
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_polygons.parquet | 727.9 MB | 1220f5952de7... |
-| ./adm0_polygons.pmtiles | 15.1 MB | 1220a9121d6e... |
-| ./styles/default.json | 471 B | 1220b6aea724... |
+| ./adm0_polygons.parquet | 749.5 MB | 122048837f20... |
+| ./adm0_polygons.pmtiles | 404.2 MB | 12203a9aa988... |
 | ./adm0_polygons.thumb.jpg | 15.8 KB | 122038c632c7... |
-| ./README.md | 1.2 KB | 122079a0a82a... |
+| ./styles/default.json | 471 B | 1220b6aea724... |
 
 ## Quick Start
 
