@@ -22,7 +22,9 @@ BUCKET = "fieldmaps-data"
 
 # Duplicated from app/config.py: importing app.config runs its module-level argparse.
 DATA_URL = "https://data.fieldmaps.io/adm0"
-LAND_WORLD = [(land, world) for land in ("osm", "usgs") for world in ("intl", "all")]
+LAND_WORLD = [
+    (land, world) for land in ("osm", "usgs", "s2coast") for world in ("intl", "all")
+]
 REGRESSION_THRESHOLD = 0.05  # fraction of live countries allowed to go missing
 
 # Many parallel TLS streams make R2 multipart uploads fail, and obstore

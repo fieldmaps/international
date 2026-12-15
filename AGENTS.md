@@ -1,6 +1,6 @@
 # international
 
-Batch ETL pipeline that generates Administrative Level 0 (country-level) boundary datasets by combining OpenStreetMap land polygons and the U.S. State Department's World Polygons (GSV-derived; pipeline id `usgs`) with the State Department's LSIB political boundary lines. Its canonical output is a local Portolan catalog of GeoParquet + PMTiles in `catalog/`; GeoPackage, OpenFileGDB, GeoParquet, and XLSX downloads in `outputs/` are derived from it, for each combination of land source × world view.
+Batch ETL pipeline that generates Administrative Level 0 (country-level) boundary datasets by combining OpenStreetMap land polygons, the U.S. State Department's World Polygons (GSV-derived; pipeline id `usgs`) or the S2Coast-2023 Sentinel-2 coastline (pipeline id `s2coast`) with the State Department's LSIB political boundary lines. Its canonical output is a local Portolan catalog of GeoParquet + PMTiles in `catalog/`; GeoPackage, OpenFileGDB, GeoParquet, and XLSX downloads in `outputs/` are derived from it, for each combination of land source × world view.
 
 ## Stack
 
@@ -16,7 +16,7 @@ Batch ETL pipeline that generates Administrative Level 0 (country-level) boundar
 
 **`_01_download`** (`app/_01_download/`):
 
-1. `_01a_download.main()`: downloads OSM land zip, USGS land zip, LSIB GeoPackage into `tmp/download/`, plus the Scarborough Shoal and Minerva Reefs features (`OSM_REEFS` in `app/config.py`, failing if any is missing) from Overpass into `tmp/download/osm/reefs.json`. Then converts each source to CRS84 GeoParquet with a `geom` column beside its download: `osm/land.parquet`, `usgs/land.parquet` (the un-generalized `DoS_WP_*` layer, dumped to single polygons, Caspian Sea dropped), `lsib/lsib.parquet`, and `osm/reefs.parquet` (with `osm_type`, `osm_id`, `name`), so later steps carry no CRS handling. Captures source publication dates atomically with each download (OSM Last-Modified header, LSIB metadata XML, World Polygons release folder name such as `WorldPolygon_11_4_BETA_24Feb2025`) and writes them to `tmp/download/{osm,usgs,lsib}/.date`. Sources are fetched in parallel into `tmp/download/{source}.new/`, then converted one at a time, marked with a `.complete` file and swapped in by rename. On a network error (`httpx2.HTTPError` or `OSError`, such as a host being down) the live copy stays and the run continues on it with a warning naming its date; any other error, or no `.complete` live copy, fails the run.
+1. `_01a_download.main()`: downloads OSM land zip, USGS land zip, S2Coast-2023 shapefile zip (Zenodo record 17092775), LSIB GeoPackage into `tmp/download/`, plus the Scarborough Shoal and Minerva Reefs features (`OSM_REEFS` in `app/config.py`, failing if any is missing) from Overpass into `tmp/download/osm/reefs.json`. Then converts each source to CRS84 GeoParquet with a `geom` column beside its download: `osm/land.parquet`, `usgs/land.parquet` (the un-generalized `DoS_WP_*` layer, dumped to single polygons, Caspian Sea dropped), `s2coast/land.parquet` (`_01b_s2coast.convert`: S2Coast tiles clipped to their 1° cells, with World Polygons in cells without a tile, in the ±180° columns and within `S2COAST_PATCH_M` of each `OSM coastline` line; seams snapped to neighbouring pieces and dissolved per 10° block; rebuilt from the live copy when only usgs is fresh), `lsib/lsib.parquet`, and `osm/reefs.parquet` (with `osm_type`, `osm_id`, `name`), so later steps carry no CRS handling. Captures source publication dates atomically with each download (OSM Last-Modified header, LSIB metadata XML, World Polygons release folder name such as `WorldPolygon_11_4_BETA_24Feb2025`, Zenodo record `publication_date`) and writes them to `tmp/download/{osm,usgs,s2coast,lsib}/.date`. Sources are fetched in parallel into `tmp/download/{source}.new/`, then converted one at a time, marked with a `.complete` file and swapped in by rename. On a network error (`httpx2.HTTPError` or `OSError`, such as a host being down) the live copy stays and the run continues on it with a warning naming its date; any other error, or no `.complete` live copy, fails the run.
 
 **`_02_prepare.main(land)`** (`app/_02_prepare/`):
 
@@ -36,7 +36,7 @@ Source publication dates are read from the `.date` files written during download
 
 1. For each `world` in `["intl", "all"]`:
    - `_04a_lines.main`, `_04b_polygons.main`, `_04c_points.main`: final output tables; points skip ids with `label_{world} = 0` (the polygon keeps its name, no map label); line geometry is each full `lsib_00` line (copied from `_02_prepare`, so LSIB parts in water stay) plus each other `lines_00` row clipped to land, unioned and line-merged per line, with the same attribute join and `rank_{world}` filter; lines with `line_id_{world}` set in `adm0_lines.csv` take that row's attributes and merge into it; lines carry `a_iso3`/`b_iso3`, the `iso3` of the world-view unit on each side (alphabetical; `b_iso3` empty when both sides are one unit), from `_04a_lines.sides`, which splits each `lines_00` row by the `voronoi_00` faces it borders, so a line is unique on (`line_id`, `a_iso3`, `b_iso3`); `a_iso3_{world}`/`b_iso3_{world}` in the CSV override them and merge the overridden pieces into one line; lines output `a_iso3, b_iso3, level` (always 0), `line_id`, then the CSV attributes, without the LSIB `cc1`/`country1`/`cc2`/`country2` join keys
-   - `_04d_parquet.main`: writes Hilbert-sorted GeoParquet 2.0 (`geometry` first, no bbox column, `OGC:CRS84`, ZSTD 15) with DuckDB `COPY` to `catalog/{cc0,odbl}/{humanitarian,disaggregated}/adm0-{polygons,lines,points}/` (land `usgs` → `cc0`, `osm` → `odbl`; world `intl` → `humanitarian`, `all` → `disaggregated`); polygons get one row per row group (`ROW_GROUP_SIZE_BYTES 1`, since `ROW_GROUP_SIZE` has a floor of about 2,000 rows); voronoi (intl only) goes to `outputs/`
+   - `_04d_parquet.main`: writes Hilbert-sorted GeoParquet 2.0 (`geometry` first, no bbox column, `OGC:CRS84`, ZSTD 15) with DuckDB `COPY` to `catalog/{cc0,odbl,ccby}/{humanitarian,disaggregated}/adm0-{polygons,lines,points}/` (land `usgs` → `cc0`, `osm` → `odbl`, `s2coast` → `ccby`; world `intl` → `humanitarian`, `all` → `disaggregated`); polygons get one row per row group (`ROW_GROUP_SIZE_BYTES 1`, since `ROW_GROUP_SIZE` has a floor of about 2,000 rows); voronoi (intl only) goes to `outputs/`
    - `_04e_validate.main`: checks final lines/polygons/points tables (geometry validity, lon/lat bounds, no vertex within 1e-6 of ±180°/±90° but off it, no overlapping parts within a line, ID uniqueness, attribute-join completeness, polygon topology, points-to-polygons row parity excluding `label_{world} = 0` parts) before world-scoped tables are dropped; `ST_CoverageInvalidEdges` at gap width `XY_TOLERANCE` (1e-8°, Esri's default lat/lon XY tolerance) is the coverage check; a width of 1e-5° also flags open-sea notches where a border splits a sharp coastline angle, which are expected
    - `_04f_cleanup.main`: drops per-world tables to free memory before the next world iteration
 2. `_04g_portolan.main`: builds a PMTiles file beside each catalog parquet with tylertoo (rows whose geometry WKB is over 32 MiB are split into parts in a temporary copy, since tylertoo rejects decoded rows over 64 MiB), then `portolan add <collection>`, which registers the PMTiles, default style, and thumbnail
@@ -132,12 +132,13 @@ TO 'file.xlsx' (FORMAT GDAL, DRIVER 'XLSX')
 
 ## Input sources
 
-| Constant        | Source                                                     |
-| --------------- | ---------------------------------------------------------- |
-| `LAND_OSM_URL`  | osmdata.openstreetmap.de — land-polygons-complete-4326.zip |
-| `LAND_USGS_URL` | data.geodata.state.gov — World Polygons (GSV-derived)      |
-| `LSIB_URL`      | data.geodata.state.gov — LSIB GeoPackage                   |
-| `OVERPASS_URL`  | overpass-api.de: Scarborough Shoal and Minerva Reefs       |
+| Constant           | Source                                                     |
+| ------------------ | ---------------------------------------------------------- |
+| `LAND_OSM_URL`     | osmdata.openstreetmap.de — land-polygons-complete-4326.zip |
+| `LAND_USGS_URL`    | data.geodata.state.gov — World Polygons (GSV-derived)      |
+| `LAND_S2COAST_URL` | zenodo.org: S2Coast-2023 shapefiles (CC-BY-4.0)            |
+| `LSIB_URL`         | data.geodata.state.gov — LSIB GeoPackage                   |
+| `OVERPASS_URL`     | overpass-api.de: Scarborough Shoal and Minerva Reefs       |
 
 ## Output structure
 
@@ -146,11 +147,11 @@ catalog/
   catalog.json, README.md, AGENTS.md, .portolan/{config,metadata}.yaml
   _assets/logo-512.png   (catalog logo, rel="icon" link in catalog.json)
 
-catalog/{cc0,odbl}/{humanitarian,disaggregated}/adm0-{polygons,lines,points}/
+catalog/{cc0,odbl,ccby}/{humanitarian,disaggregated}/adm0-{polygons,lines,points}/
   adm0_*.parquet, adm0_*.pmtiles, adm0_*.thumb.jpg, collection.json, versions.json   (gitignored)
   README.md, AGENTS.md, styles/default.json, .portolan/metadata.yaml
 
-outputs/adm0/{osm,usgs}/{intl,all}/
+outputs/adm0/{osm,usgs,s2coast}/{intl,all}/
   adm0_polygons.{gpkg,gdb,parquet,xlsx}.zip / .parquet / .xlsx
   adm0_lines.{gpkg,gdb,parquet,xlsx}
   adm0_points.{gpkg,gdb,parquet,xlsx}
@@ -180,7 +181,7 @@ STEP=_03_build DEBUG=1 LAND=usgs uv run python -m app   # also via env vars
 Flags:
 - `--debug` / `DEBUG=1` — wraps DuckDB connection (logs wall-clock, peak RSS, duckdb-memory delta per query, coalescing consecutive same-label executes into `query xN ...` summaries); `discard()` becomes a no-op (intermediate tables persist); after each `step.main(land)`, tables are dumped under `tmp/debug/`. Layout mirrors the land-outer loop, with only the land and step as folders: per-land tables go to `tmp/debug/{land}/{step}/{table}.parquet` (with the `{land}_` prefix stripped from the filename); shared tables go to `tmp/debug/{step}/{table}.parquet`. Examples: `osm_attributes_lines` → `tmp/debug/osm/_02_prepare/attributes_lines.parquet`; `osm_polygons_01_a_intl` → `tmp/debug/osm/_04_catalog/polygons_01_a_intl.parquet`; `lsib_00` → `tmp/debug/_02_prepare/lsib_00.parquet`; `dates` → `tmp/debug/_02_prepare/dates.parquet`. Implied by `--step` and `--land` (any partial run is treated as iteration).
 - `--step {_01_download,_02_prepare,_03_build,_04_catalog,_05_export}` / `STEP=...` — run only the named step; default runs all five. Implies `--debug`.
-- `--land {osm,usgs}` / `LAND=...` — process only one land source (default: both). Use for fast iteration; verify with both before merging. Implies `--debug`.
+- `--land {osm,usgs,s2coast}` / `LAND=...` — process only one land source (default: all). Use for fast iteration; verify with all before merging. Implies `--debug`.
 - `--push` / `PUSH=1`: push the catalog to Source Cooperative after `_04_catalog.finalize()` validates it (see Publishing).
 
 ### Sub-step iteration with `iter.py`
@@ -218,7 +219,7 @@ uv run python -c 'from app.config import catalog_dir; from app._04_catalog impor
 
 ## Coding preferences
 
-- **Decision records**: `docs/adr/` holds the topology decisions (no precision reduction, coverage dissolve, LSIB snap hints) with their measurements
+- **Decision records**: `docs/adr/` holds the topology decisions (no precision reduction, coverage dissolve, LSIB snap hints, S2Coast fill) with their measurements
 - **Verify options against docs** — before writing any non-obvious option name (DuckDB COPY TO drivers, GDAL driver options exposed via DuckDB, etc.), check official docs (duckdb.org, gdal.org); never infer from analogous APIs
 - **DuckDB spatial OOM** — avoid vectorized spatial joins on large GEOS geometries; use per-row Python loops passing geometry as a WKB parameter (`ST_GeomFromWKB($1)`) so DuckDB creates one GEOS object per `execute()` call instead of N per chunk; see memory for full patterns and benchmarks
 - **Scalar subquery vs WKB param** — `WHERE ST_Crosses(a.geom, (SELECT geom FROM t))` OOMs but `WHERE ST_Crosses(a.geom, ST_GeomFromWKB($1))` with the WKB fetched once in Python does not: DuckDB re-evaluates a scalar subquery per vectorized chunk, creating an extra GEOS object each time; a bound param is materialized once for the whole query

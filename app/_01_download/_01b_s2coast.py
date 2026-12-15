@@ -1,0 +1,223 @@
+"""Build S2Coast land, with World Polygons where S2Coast has no tile or uses OSM."""
+
+from logging import getLogger
+from pathlib import Path
+from shutil import rmtree
+
+from duckdb import DuckDBPyConnection, connect
+
+from app.config import PARQUET_OPTS, S2COAST_PATCH_M
+
+logger = getLogger(__name__)
+BLOCK = 10
+TOL = 1e-9
+# Polygons with more vertices are clipped one per execute to bound GEOS memory.
+BIG = 20_000
+CELL = r"""
+    CASE WHEN regexp_extract(Location, '^\d+([EW])', 1) = 'W' THEN -1 ELSE 1 END
+        * regexp_extract(Location, '^(\d+)', 1)::INT AS cx,
+    CASE WHEN regexp_extract(Location, '([NS])$', 1) = 'S' THEN -1 ELSE 1 END
+        * regexp_extract(Location, '(\d+)[NS]$', 1)::INT AS cy
+"""
+
+
+def _conn(db: Path | None = None) -> DuckDBPyConnection:
+    conn = connect(str(db) if db else ":memory:")
+    conn.execute("LOAD spatial")
+    conn.execute("SET geometry_always_xy = true")
+    conn.execute("SET threads = 5")
+    return conn
+
+
+def _prep(d: Path, usgs: Path, db: Path) -> None:
+    """Load tiles, OSM-sourced coastline and World Polygons into one DuckDB file."""
+    tiles = next(d.rglob("S2Coast-2023_Polygon_fishnet.shp"))
+    lines = next(d.rglob("S2Coast-2023_Polyline_diss.shp"))
+    with _conn(db) as conn:
+        conn.execute(f"""--sql
+            CREATE TABLE tiles AS
+            SELECT {CELL}, ST_MakeValid(ST_SetCRS(geom, 'OGC:CRS84')) AS geom
+            FROM ST_Read('{tiles}')
+        """)
+        conn.execute(f"""--sql
+            CREATE TABLE osm AS
+            SELECT {CELL}, ST_SetCRS(geom, 'OGC:CRS84') AS geom
+            FROM ST_Read('{lines}') WHERE Source = 'OSM coastline'
+        """)
+        conn.execute(f"""--sql
+            CREATE TABLE u AS
+            SELECT FID, geom, ST_XMin(geom) AS x0, ST_YMin(geom) AS y0,
+                ST_XMax(geom) AS x1, ST_YMax(geom) AS y1
+            FROM read_parquet('{usgs}')
+        """)
+
+
+def _pieces(db: Path, work: Path, bx: int, by: int) -> None:
+    """Write one block's S2Coast and World Polygons pieces and its patch zone edges."""
+    block_id = (bx + 180) // BLOCK * 100 + (by + 90) // BLOCK
+    in_block = f"cx >= {bx} AND cx < {bx + BLOCK} AND cy >= {by} AND cy < {by + BLOCK}"
+    with _conn() as conn:
+        conn.execute(f"ATTACH '{db}' AS s (READ_ONLY)")
+        conn.execute(f"CREATE TABLE tiles AS SELECT * FROM s.tiles WHERE {in_block}")
+        conn.execute(f"""--sql
+            CREATE TABLE zone AS
+            SELECT cx, cy, ST_Intersection(
+                ST_Buffer(
+                    ST_Union_Agg(geom),
+                    {S2COAST_PATCH_M} / (111320 * cos(radians(any_value(cy) + 0.5)))
+                ),
+                ST_MakeEnvelope(cx, cy, cx + 1, cy + 1)
+            ) AS geom
+            FROM s.osm WHERE {in_block} GROUP BY cx, cy
+        """)
+        # S2Coast stops short of ±180, so those columns come from World Polygons.
+        conn.execute("""--sql
+            CREATE TABLE s2c AS
+            SELECT cx, cy FROM tiles WHERE cx NOT IN (179, -180)
+        """)
+        conn.execute("CREATE TABLE p (src VARCHAR, geom GEOMETRY('OGC:CRS84'))")
+        conn.execute("""--sql
+            INSERT INTO p
+            SELECT 's2coast', UNNEST(ST_Dump(ST_Intersection(
+                coalesce(ST_Difference(t.geom, z.geom), t.geom),
+                ST_MakeEnvelope(t.cx, t.cy, t.cx + 1, t.cy + 1)
+            ))).geom
+            FROM tiles AS t LEFT JOIN zone AS z USING (cx, cy)
+            WHERE (t.cx, t.cy) IN (SELECT (cx, cy) FROM s2c)
+        """)
+        fill = conn.execute(f"""--sql
+            SELECT ST_AsWKB(ST_Union_Agg(g)) FROM (
+                SELECT ST_MakeEnvelope(x, y, x + 1, y + 1) AS g
+                FROM range({bx}, {bx + BLOCK}) AS a(x),
+                    range({by}, {by + BLOCK}) AS b(y)
+                WHERE (x, y) NOT IN (SELECT (cx, cy) FROM s2c)
+                UNION ALL SELECT geom FROM zone
+            )
+        """).fetchall()[0][0]
+        if fill is not None:
+            f = "ST_SetCRS(ST_GeomFromWKB($1), 'OGC:CRS84')"
+            conn.execute(
+                f"""--sql
+                CREATE TABLE ui AS SELECT FID, ST_NPoints(geom) AS n FROM s.u
+                WHERE x1 >= {bx} AND x0 <= {bx + BLOCK}
+                    AND y1 >= {by} AND y0 <= {by + BLOCK}
+                    AND ST_Intersects(geom, {f})
+                """,
+                [fill],
+            )
+            conn.execute(
+                f"""--sql
+                INSERT INTO p
+                SELECT 'usgs', UNNEST(ST_Dump(ST_Intersection(geom, {f}))).geom
+                FROM s.u WHERE FID IN (SELECT FID FROM ui WHERE n < {BIG})
+                """,
+                [fill],
+            )
+            big = conn.execute(f"SELECT FID FROM ui WHERE n >= {BIG}").fetchall()
+            for (fid,) in big:
+                conn.execute(
+                    f"""--sql
+                    INSERT INTO p
+                    SELECT 'usgs', UNNEST(ST_Dump(ST_Intersection(geom, {f}))).geom
+                    FROM s.u WHERE FID = $2
+                    """,
+                    [fill, fid],
+                )
+        conn.execute("DELETE FROM p WHERE ST_IsEmpty(geom) OR ST_Dimension(geom) < 2")
+        conn.execute(f"""--sql
+            COPY (
+                SELECT {block_id}::BIGINT * 10000000 + row_number() OVER () AS id,
+                    src, geom
+                FROM p
+            ) TO '{work / "pieces" / f"{bx}_{by}.parquet"}' {PARQUET_OPTS}
+        """)
+        conn.execute(f"""--sql
+            COPY (SELECT ST_Boundary(geom) AS geom FROM zone)
+            TO '{work / "zones" / f"{bx}_{by}.parquet"}' {PARQUET_OPTS}
+        """)
+
+
+def _seam_vertices(conn: DuckDBPyConnection, work: Path, bx: int, by: int) -> None:
+    """Vertices of this block and its neighbours on a grid line or a patch zone edge."""
+    near = [
+        str(p)
+        for p in (work / "pieces").glob("*.parquet")
+        if abs(int(p.stem.split("_")[0]) - bx) <= BLOCK
+        and abs(int(p.stem.split("_")[1]) - by) <= BLOCK
+    ]
+    conn.execute(f"""--sql
+        CREATE TABLE v AS
+        SELECT id, p, ST_X(p) AS x, ST_Y(p) AS y FROM (
+            SELECT id, UNNEST(ST_Dump(ST_Points(geom))).geom AS p
+            FROM read_parquet({near})
+        )
+        WHERE ST_X(p) BETWEEN {bx - TOL} AND {bx + BLOCK + TOL}
+            AND ST_Y(p) BETWEEN {by - TOL} AND {by + BLOCK + TOL}
+            AND (abs(ST_X(p) - round(ST_X(p))) < {TOL}
+                OR abs(ST_Y(p) - round(ST_Y(p))) < {TOL})
+    """)
+    conn.execute(f"""--sql
+        INSERT INTO v
+        SELECT v.id, v.p, ST_X(v.p), ST_Y(v.p)
+        FROM (SELECT id, UNNEST(ST_Dump(ST_Points(geom))).geom AS p FROM p) AS v
+        JOIN read_parquet('{work / "zones" / f"{bx}_{by}.parquet"}') AS z
+            ON ST_DWithin(v.p, z.geom, {TOL})
+    """)
+
+
+def _snap_union(work: Path, bx: int, by: int) -> None:
+    """Snap each piece to its neighbours' seam vertices, then dissolve the block."""
+    with _conn() as conn:
+        conn.execute(f"""--sql
+            CREATE TABLE p AS
+            SELECT * FROM read_parquet('{work / "pieces" / f"{bx}_{by}.parquet"}')
+        """)
+        _seam_vertices(conn, work, bx, by)
+        conn.execute(f"""--sql
+            CREATE TABLE refs AS
+            SELECT a.id, ST_Collect(list(DISTINCT v.p)) AS ref
+            FROM (
+                SELECT id, ST_Boundary(geom) AS b,
+                    ST_XMin(geom) - {TOL} AS x0, ST_YMin(geom) - {TOL} AS y0,
+                    ST_XMax(geom) + {TOL} AS x1, ST_YMax(geom) + {TOL} AS y1
+                FROM p
+            ) AS a
+            JOIN v ON v.x BETWEEN a.x0 AND a.x1 AND v.y BETWEEN a.y0 AND a.y1
+            WHERE v.id != a.id AND ST_DWithin(v.p, a.b, {TOL})
+            GROUP BY a.id
+        """)
+        conn.execute(f"""--sql
+            COPY (
+                SELECT UNNEST(ST_Dump(ST_CoverageUnion_Agg(
+                    coalesce(ST_Snap(p.geom, r.ref, {TOL}), p.geom)
+                ))).geom AS geom
+                FROM p LEFT JOIN refs AS r USING (id)
+            ) TO '{work / "land" / f"{bx}_{by}.parquet"}' {PARQUET_OPTS}
+        """)
+
+
+def convert(d: Path, usgs: Path, dest: Path) -> None:
+    """Write S2Coast land from download folder ``d`` and World Polygons ``usgs``."""
+    work = d / "work"
+    rmtree(work, ignore_errors=True)
+    for sub in ("pieces", "zones", "land"):
+        (work / sub).mkdir(parents=True)
+    db = work / "src.duckdb"
+    _prep(d, usgs, db)
+    blocks = [
+        (bx, by) for bx in range(-180, 180, BLOCK) for by in range(-90, 90, BLOCK)
+    ]
+    for bx, by in blocks:
+        _pieces(db, work, bx, by)
+    for bx, by in blocks:
+        _snap_union(work, bx, by)
+    with _conn() as conn:
+        conn.execute(f"""--sql
+            COPY (
+                SELECT row_number() OVER () AS "FID",
+                    ST_SetCRS(geom, 'OGC:CRS84') AS geom
+                FROM read_parquet('{work / "land" / "*.parquet"}')
+            ) TO '{dest}' {PARQUET_OPTS}
+        """)
+    rmtree(work)
+    logger.info("s2coast land: %d blocks", len(blocks))
