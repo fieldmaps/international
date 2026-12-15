@@ -4,9 +4,13 @@ from logging import getLogger
 from pathlib import Path
 from shutil import rmtree
 
-from duckdb import DuckDBPyConnection, connect
+import numpy as np
+import pyarrow as pa
+import shapely
+from duckdb import DuckDBPyConnection, InvalidInputException, connect
 
-from app.config import PARQUET_OPTS, S2COAST_PATCH_M
+from app.config import PARQUET_OPTS, S2COAST_PATCH_M, XY_TOLERANCE
+from app.utils import raise_issues
 
 logger = getLogger(__name__)
 BLOCK = 10
@@ -172,11 +176,48 @@ def _pieces(db: Path, work: Path, bx: int, by: int) -> None:
             """)
 
 
-def _seam_vertices(conn: DuckDBPyConnection, work: Path, bx: int, by: int) -> None:
+def _canon(work: Path, bx: int, by: int) -> None:
+    """Set vertices within TOL of a 1-degree line exactly onto it."""
+    src = work / "pieces" / f"{bx}_{by}.parquet"
+    if not src.exists():
+        return
+    with _conn() as conn:
+        t = conn.sql(f"SELECT id, src, ST_AsWKB(geom) AS wkb FROM '{src}'")
+        t = t.to_arrow_table()
+
+        def to_grid(xy: np.ndarray) -> np.ndarray:
+            r = np.round(xy)
+            return np.where(np.abs(xy - r) < TOL, r, xy)
+
+        geoms = shapely.transform(shapely.from_wkb(t.column("wkb")), to_grid)
+        moved = pa.table(
+            {
+                "id": t.column("id"),
+                "src": t.column("src"),
+                "wkb": pa.array(shapely.to_wkb(geoms), pa.binary()),
+            }
+        )
+        conn.register("moved", moved)
+        # A vertex moved onto the line can make a ring touch itself.
+        conn.execute(f"""--sql
+            COPY (
+                SELECT id, src, CASE WHEN ST_IsValid(g) THEN g
+                    ELSE ST_CollectionExtract(ST_MakeValid(g), 3) END AS geom
+                FROM (
+                    SELECT id, src, ST_SetCRS(ST_GeomFromWKB(wkb), 'OGC:CRS84') AS g
+                    FROM moved
+                )
+            ) TO '{work / "canon" / f"{bx}_{by}.parquet"}' {PARQUET_OPTS}
+        """)
+
+
+def _seam_vertices(
+    conn: DuckDBPyConnection, work: Path, src: str, bx: int, by: int
+) -> None:
     """Vertices of this block and its neighbours on a grid line or a patch zone edge."""
     near = [
         str(p)
-        for p in (work / "pieces").glob("*.parquet")
+        for p in (work / src).glob("*.parquet")
         if abs(int(p.stem.split("_")[0]) - bx) <= BLOCK
         and abs(int(p.stem.split("_")[1]) - by) <= BLOCK
     ]
@@ -203,16 +244,17 @@ def _seam_vertices(conn: DuckDBPyConnection, work: Path, bx: int, by: int) -> No
     """)
 
 
-def _snap_union(work: Path, bx: int, by: int) -> None:
-    """Snap each piece to its neighbours' seam vertices, then dissolve the block."""
-    if not (work / "pieces" / f"{bx}_{by}.parquet").exists():
+def _snap(work: Path, bx: int, by: int, *, first: bool) -> None:
+    """Snap each piece to the seam vertices of other pieces in and around its block."""
+    # Pass 1 snaps only to lower ids, so near-equal vertices collapse rather than
+    # swap; pass 2 snaps to all, which then only inserts missing vertices.
+    src, dest, cmp = ("canon", "snap1", "<") if first else ("snap1", "snapped", "!=")
+    path = work / src / f"{bx}_{by}.parquet"
+    if not path.exists():
         return
     with _conn() as conn:
-        conn.execute(f"""--sql
-            CREATE TABLE p AS
-            SELECT * FROM read_parquet('{work / "pieces" / f"{bx}_{by}.parquet"}')
-        """)
-        _seam_vertices(conn, work, bx, by)
+        conn.execute(f"CREATE TABLE p AS SELECT * FROM read_parquet('{path}')")
+        _seam_vertices(conn, work, src, bx, by)
         conn.execute(f"""--sql
             CREATE TABLE refs AS
             SELECT a.id, ST_Collect(list(DISTINCT v.p)) AS ref
@@ -223,24 +265,105 @@ def _snap_union(work: Path, bx: int, by: int) -> None:
                 FROM p
             ) AS a
             JOIN v ON v.x BETWEEN a.x0 AND a.x1 AND v.y BETWEEN a.y0 AND a.y1
-            WHERE v.id != a.id AND ST_DWithin(v.p, a.b, {TOL})
+            WHERE v.id {cmp} a.id AND ST_DWithin(v.p, a.b, {TOL})
             GROUP BY a.id
         """)
         conn.execute(f"""--sql
             COPY (
-                SELECT UNNEST(ST_Dump(ST_CoverageUnion_Agg(
-                    coalesce(ST_Snap(p.geom, r.ref, {TOL}), p.geom)
-                ))).geom AS geom
+                SELECT p.id, coalesce(ST_Snap(p.geom, r.ref, {TOL}), p.geom) AS geom
                 FROM p LEFT JOIN refs AS r USING (id)
-            ) TO '{work / "land" / f"{bx}_{by}.parquet"}' {PARQUET_OPTS}
+            ) TO '{work / dest / f"{bx}_{by}.parquet"}' {PARQUET_OPTS}
         """)
+
+
+def _union(work: Path, blocks: list[tuple[int, int]], *, clean: bool = False) -> None:
+    """Dissolve the snapped pieces of ``blocks`` into one land file."""
+    paths = [work / "snapped" / f"{bx}_{by}.parquet" for bx, by in blocks]
+    paths = [str(p) for p in paths if p.exists()]
+    if not paths:
+        return
+    dest = work / "land" / ("+".join(f"{bx}_{by}" for bx, by in blocks) + ".parquet")
+    union = """--sql
+        COPY (SELECT UNNEST(ST_Dump(ST_CoverageUnion_Agg(geom))).geom AS geom FROM ({}))
+        TO '{}' {}
+    """
+    with _conn() as conn:
+        if not clean:
+            try:
+                src = f"SELECT geom FROM read_parquet({paths})"
+                conn.execute(union.format(src, dest, PARQUET_OPTS))
+            except InvalidInputException:
+                logger.info("s2coast: %s incorrectly noded after snap", dest.stem)
+            else:
+                return
+        logger.info("s2coast: cleaning coverage of %s", dest.stem)
+        cleaned = f"""--sql
+            SELECT UNNEST(ST_Dump(
+                ST_CoverageClean(list(geom), {TOL}, {XY_TOLERANCE})
+            )).geom AS geom
+            FROM read_parquet({paths})
+        """
+        conn.execute(union.format(cleaned, dest, PARQUET_OPTS))
+
+
+def _bad_seams(work: Path) -> list[tuple[tuple[int, int], tuple[int, int]]]:
+    """Return neighbouring blocks with invalid coverage edges on their shared line."""
+    edges = [
+        ((x - BLOCK, y), (x, y), (x - 1e-6, y, x + 1e-6, y + BLOCK))
+        for x in range(-180 + BLOCK, 180, BLOCK)
+        for y in range(-90, 90, BLOCK)
+    ] + [
+        ((x, y - BLOCK), (x, y), (x, y - 1e-6, x + BLOCK, y + 1e-6))
+        for x in range(-180, 180, BLOCK)
+        for y in range(-90 + BLOCK, 90, BLOCK)
+    ]
+    bad = []
+    with _conn() as conn:
+        conn.execute(f"""--sql
+            CREATE TABLE land AS
+            SELECT geom, ST_XMin(geom) AS x0, ST_XMax(geom) AS x1,
+                ST_YMin(geom) AS y0, ST_YMax(geom) AS y1
+            FROM read_parquet('{work / "land" / "*.parquet"}')
+        """)
+        for a, b, (x0, y0, x1, y1) in edges:
+            strip = f"ST_MakeEnvelope({x0}, {y0}, {x1}, {y1})"
+            n = conn.execute(f"""--sql
+                SELECT count(*) FROM (
+                    SELECT UNNEST(ST_Dump(ST_CoverageInvalidEdges(list(geom), 0))).geom
+                        AS e
+                    FROM land
+                    WHERE x0 <= {x1} AND x1 >= {x0} AND y0 <= {y1} AND y1 >= {y0}
+                        AND ST_Intersects(geom, {strip})
+                )
+                WHERE ST_Intersects(e, {strip})
+            """).fetchall()[0][0]
+            if n:
+                bad.append((a, b))
+    return bad
+
+
+def _groups(pairs: list[tuple[tuple[int, int], tuple[int, int]]]) -> list[list]:
+    """Group blocks joined by failing seams into connected sets."""
+    parent: dict = {}
+
+    def find(b: tuple[int, int]) -> tuple[int, int]:
+        while parent.setdefault(b, b) != b:
+            b = parent[b]
+        return b
+
+    for a, b in pairs:
+        parent[find(a)] = find(b)
+    groups: dict = {}
+    for b in list(parent):
+        groups.setdefault(find(b), []).append(b)
+    return sorted(sorted(g) for g in groups.values())
 
 
 def convert(d: Path, usgs: Path, dest: Path) -> None:
     """Write S2Coast land from folder ``d`` and World Polygons folder ``usgs``."""
     work = d / "work"
     rmtree(work, ignore_errors=True)
-    for sub in ("pieces", "zones", "land"):
+    for sub in ("pieces", "zones", "canon", "snap1", "snapped", "land"):
         (work / sub).mkdir(parents=True)
     db = work / "src.duckdb"
     _prep(d, usgs, db)
@@ -250,7 +373,19 @@ def convert(d: Path, usgs: Path, dest: Path) -> None:
     for bx, by in blocks:
         _pieces(db, work, bx, by)
     for bx, by in blocks:
-        _snap_union(work, bx, by)
+        _canon(work, bx, by)
+    for first in (True, False):
+        for bx, by in blocks:
+            _snap(work, bx, by, first=first)
+    for block in blocks:
+        _union(work, [block])
+    # Blocks cleaned on their own can disagree on a shared edge: redo them together.
+    for group in _groups(_bad_seams(work)):
+        for bx, by in group:
+            (work / "land" / f"{bx}_{by}.parquet").unlink(missing_ok=True)
+        _union(work, group, clean=True)
+    if bad := _bad_seams(work):
+        raise_issues([f"invalid seam {a} {b}" for a, b in bad], "s2coast_seams")
     with _conn() as conn:
         conn.execute(f"""--sql
             COPY (
