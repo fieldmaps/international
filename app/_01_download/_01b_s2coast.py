@@ -59,17 +59,21 @@ def _pieces(db: Path, work: Path, bx: int, by: int) -> None:
     with _conn() as conn:
         conn.execute(f"ATTACH '{db}' AS s (READ_ONLY)")
         conn.execute(f"CREATE TABLE tiles AS SELECT * FROM s.tiles WHERE {in_block}")
-        conn.execute(f"""--sql
-            CREATE TABLE zone AS
-            SELECT cx, cy, ST_Intersection(
-                ST_Buffer(
-                    ST_Union_Agg(geom),
-                    {S2COAST_PATCH_M} / (111320 * cos(radians(any_value(cy) + 0.5)))
-                ),
-                ST_MakeEnvelope(cx, cy, cx + 1, cy + 1)
-            ) AS geom
-            FROM s.osm WHERE {in_block} GROUP BY cx, cy
-        """)
+        conn.execute("CREATE TABLE zone (cx INT, cy INT, geom GEOMETRY('OGC:CRS84'))")
+        cells = f"SELECT DISTINCT cx, cy FROM s.osm WHERE {in_block}"
+        # One cell per execute: fjord cells hold up to 0.8M line vertices.
+        for cx, cy in conn.execute(cells).fetchall():
+            conn.execute(f"""--sql
+                INSERT INTO zone
+                SELECT {cx}, {cy}, ST_Intersection(
+                    ST_Buffer(
+                        ST_Union_Agg(geom),
+                        {S2COAST_PATCH_M} / (111320 * cos(radians({cy} + 0.5)))
+                    ),
+                    ST_MakeEnvelope({cx}, {cy}, {cx} + 1, {cy} + 1)
+                )
+                FROM s.osm WHERE cx = {cx} AND cy = {cy}
+            """)
         # S2Coast stops short of ±180, so those columns come from World Polygons.
         conn.execute("""--sql
             CREATE TABLE s2c AS
@@ -105,14 +109,27 @@ def _pieces(db: Path, work: Path, bx: int, by: int) -> None:
                 """,
                 [fill],
             )
-            conn.execute(
-                f"""--sql
+            # Small polygons are clipped per fill cell so each GEOS call stays small.
+            conn.execute(f"""--sql
+                CREATE TABLE fc AS
+                SELECT x AS cx, y AS cy, ST_MakeEnvelope(x, y, x + 1, y + 1) AS geom
+                FROM range({bx}, {bx + BLOCK}) AS a(x),
+                    range({by}, {by + BLOCK}) AS b(y)
+                WHERE (x, y) NOT IN (SELECT (cx, cy) FROM s2c)
+                UNION ALL
+                SELECT cx, cy, geom FROM zone
+                WHERE (cx, cy) IN (SELECT (cx, cy) FROM s2c)
+            """)
+            conn.execute(f"""--sql
                 INSERT INTO p
-                SELECT 'usgs', UNNEST(ST_Dump(ST_Intersection(geom, {f}))).geom
-                FROM s.u WHERE FID IN (SELECT FID FROM ui WHERE n < {BIG})
-                """,
-                [fill],
-            )
+                SELECT 'usgs', UNNEST(ST_Dump(ST_Intersection(u.geom, fc.geom))).geom
+                FROM (
+                    SELECT geom, x0, y0, x1, y1 FROM s.u
+                    WHERE FID IN (SELECT FID FROM ui WHERE n < {BIG})
+                ) AS u
+                JOIN fc ON u.x1 >= fc.cx AND u.x0 <= fc.cx + 1
+                    AND u.y1 >= fc.cy AND u.y0 <= fc.cy + 1
+            """)
             big = conn.execute(f"SELECT FID FROM ui WHERE n >= {BIG}").fetchall()
             for (fid,) in big:
                 conn.execute(
@@ -124,6 +141,9 @@ def _pieces(db: Path, work: Path, bx: int, by: int) -> None:
                     [fill, fid],
                 )
         conn.execute("DELETE FROM p WHERE ST_IsEmpty(geom) OR ST_Dimension(geom) < 2")
+        # An empty parquet loses its GEOMETRY type, so empty outputs are not written.
+        if not conn.execute("SELECT count(*) FROM p").fetchall()[0][0]:
+            return
         conn.execute(f"""--sql
             COPY (
                 SELECT {block_id}::BIGINT * 10000000 + row_number() OVER () AS id,
@@ -131,10 +151,11 @@ def _pieces(db: Path, work: Path, bx: int, by: int) -> None:
                 FROM p
             ) TO '{work / "pieces" / f"{bx}_{by}.parquet"}' {PARQUET_OPTS}
         """)
-        conn.execute(f"""--sql
-            COPY (SELECT ST_Boundary(geom) AS geom FROM zone)
-            TO '{work / "zones" / f"{bx}_{by}.parquet"}' {PARQUET_OPTS}
-        """)
+        if conn.execute("SELECT count(*) FROM zone").fetchall()[0][0]:
+            conn.execute(f"""--sql
+                COPY (SELECT ST_Boundary(geom) AS geom FROM zone)
+                TO '{work / "zones" / f"{bx}_{by}.parquet"}' {PARQUET_OPTS}
+            """)
 
 
 def _seam_vertices(conn: DuckDBPyConnection, work: Path, bx: int, by: int) -> None:
@@ -156,17 +177,22 @@ def _seam_vertices(conn: DuckDBPyConnection, work: Path, bx: int, by: int) -> No
             AND (abs(ST_X(p) - round(ST_X(p))) < {TOL}
                 OR abs(ST_Y(p) - round(ST_Y(p))) < {TOL})
     """)
+    zones = work / "zones" / f"{bx}_{by}.parquet"
+    if not zones.exists():
+        return
     conn.execute(f"""--sql
         INSERT INTO v
         SELECT v.id, v.p, ST_X(v.p), ST_Y(v.p)
         FROM (SELECT id, UNNEST(ST_Dump(ST_Points(geom))).geom AS p FROM p) AS v
-        JOIN read_parquet('{work / "zones" / f"{bx}_{by}.parquet"}') AS z
+        JOIN read_parquet('{zones}') AS z
             ON ST_DWithin(v.p, z.geom, {TOL})
     """)
 
 
 def _snap_union(work: Path, bx: int, by: int) -> None:
     """Snap each piece to its neighbours' seam vertices, then dissolve the block."""
+    if not (work / "pieces" / f"{bx}_{by}.parquet").exists():
+        return
     with _conn() as conn:
         conn.execute(f"""--sql
             CREATE TABLE p AS
