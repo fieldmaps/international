@@ -215,7 +215,7 @@ def _sources(conn: DuckDBPyConnection, name: str, d: Path) -> dict[Path, str]:
 def _convert(name: str, d: Path) -> None:
     """Write each download of source ``name`` as CRS84 GeoParquet with ``geom``."""
     if name == "s2coast":
-        _01b_s2coast.convert(d, download_dir / "usgs/land.parquet", d / "land.parquet")
+        _01b_s2coast.convert(d, download_dir / "usgs", d / "land.parquet")
         return
     with connect() as conn:
         conn.execute("LOAD spatial")
@@ -275,7 +275,7 @@ def _rebuild_live(name: str) -> None:
     live = download_dir / name
     land = live / "land.parquet"
     tmp = live / "land.new.parquet"
-    _01b_s2coast.convert(live, download_dir / "usgs/land.parquet", tmp)
+    _01b_s2coast.convert(live, download_dir / "usgs", tmp)
     tmp.replace(land)
 
 

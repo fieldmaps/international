@@ -30,7 +30,10 @@ def _conn(db: Path | None = None) -> DuckDBPyConnection:
 
 
 def _prep(d: Path, usgs: Path, db: Path) -> None:
-    """Load tiles, OSM-sourced coastline and World Polygons into one DuckDB file."""
+    """Load tiles, OSM coastline, World Polygons and Caspian cells into one file."""
+    from ._01a_download import _wp_layer  # noqa: PLC0415 (_01a imports this module)
+
+    gpkg = next(usgs.rglob("WorldPolygons*.gpkg"))
     tiles = next(d.rglob("S2Coast-2023_Polygon_fishnet.shp"))
     lines = next(d.rglob("S2Coast-2023_Polyline_diss.shp"))
     with _conn(db) as conn:
@@ -48,7 +51,16 @@ def _prep(d: Path, usgs: Path, db: Path) -> None:
             CREATE TABLE u AS
             SELECT FID, geom, ST_XMin(geom) AS x0, ST_YMin(geom) AS y0,
                 ST_XMax(geom) AS x1, ST_YMax(geom) AS y1
-            FROM read_parquet('{usgs}')
+            FROM read_parquet('{usgs / "land.parquet"}')
+        """)
+        # Caspian Sea is the only DoS_WP_* feature without a WP_Name.
+        conn.execute(f"""--sql
+            CREATE TABLE caspian AS
+            SELECT x AS cx, y AS cy
+            FROM range(-180, 180) AS a(x), range(-90, 90) AS b(y),
+                ST_Read('{gpkg}', layer='{_wp_layer(gpkg)}') AS w
+            WHERE w.WP_Name IS NULL
+                AND ST_Intersects(ST_MakeEnvelope(x, y, x + 1, y + 1), w.geom)
         """)
 
 
@@ -74,10 +86,12 @@ def _pieces(db: Path, work: Path, bx: int, by: int) -> None:
                 )
                 FROM s.osm WHERE cx = {cx} AND cy = {cy}
             """)
-        # S2Coast stops short of ±180, so those columns come from World Polygons.
+        # S2Coast stops short of ±180 and maps the Caspian as land, so those cells
+        # come from World Polygons, which drops the Caspian.
         conn.execute("""--sql
             CREATE TABLE s2c AS
             SELECT cx, cy FROM tiles WHERE cx NOT IN (179, -180)
+                AND (cx, cy) NOT IN (SELECT (cx, cy) FROM s.caspian)
         """)
         conn.execute("CREATE TABLE p (src VARCHAR, geom GEOMETRY('OGC:CRS84'))")
         conn.execute("""--sql
@@ -223,7 +237,7 @@ def _snap_union(work: Path, bx: int, by: int) -> None:
 
 
 def convert(d: Path, usgs: Path, dest: Path) -> None:
-    """Write S2Coast land from download folder ``d`` and World Polygons ``usgs``."""
+    """Write S2Coast land from folder ``d`` and World Polygons folder ``usgs``."""
     work = d / "work"
     rmtree(work, ignore_errors=True)
     for sub in ("pieces", "zones", "land"):
