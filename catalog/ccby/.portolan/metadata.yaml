@@ -8,7 +8,7 @@ providers:
   - name: "U.S. Department of State, Office of the Geographer and Global Issues"
     roles: ["producer"]
     url: "https://geodata.state.gov"
-  - name: "S2Coast-2023 authors (Duan, Sanchez-Azofeifa, Chen, Tian, Li, Sengupta, Zhou)"
+  - name: "S2Coast-2023 (Duan et al.)"
     roles: ["producer", "licensor"]
     url: "https://doi.org/10.5281/zenodo.17092775"
 attribution: "S2Coast-2023 (Duan et al.), U.S. Department of State, FieldMaps"
