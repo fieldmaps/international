@@ -329,8 +329,9 @@ def _bad_seams(work: Path) -> list[tuple[tuple[int, int], tuple[int, int]]]:
             strip = f"ST_MakeEnvelope({x0}, {y0}, {x1}, {y1})"
             n = conn.execute(f"""--sql
                 SELECT count(*) FROM (
-                    SELECT UNNEST(ST_Dump(ST_CoverageInvalidEdges(list(geom), 0))).geom
-                        AS e
+                    SELECT UNNEST(ST_Dump(
+                        ST_CoverageInvalidEdges(list(geom), {XY_TOLERANCE})
+                    )).geom AS e
                     FROM land
                     WHERE x0 <= {x1} AND x1 >= {x0} AND y0 <= {y1} AND y1 >= {y0}
                         AND ST_Intersects(geom, {strip})
@@ -359,6 +360,19 @@ def _groups(pairs: list[tuple[tuple[int, int], tuple[int, int]]]) -> list[list]:
     return sorted(sorted(g) for g in groups.values())
 
 
+def _check_land(work: Path) -> None:
+    """Fail on block seams or land polygons that are still invalid."""
+    if bad := _bad_seams(work):
+        raise_issues([f"invalid seam {a} {b}" for a, b in bad], "s2coast_seams")
+    with _conn() as conn:
+        invalid = conn.execute(f"""--sql
+            SELECT count(*) FROM read_parquet('{work / "land" / "*.parquet"}')
+            WHERE NOT ST_IsValid(geom)
+        """).fetchall()[0][0]
+    if invalid:
+        raise_issues([f"{invalid} invalid land polygons"], "s2coast_land")
+
+
 def convert(d: Path, usgs: Path, dest: Path) -> None:
     """Write S2Coast land from folder ``d`` and World Polygons folder ``usgs``."""
     work = d / "work"
@@ -384,8 +398,7 @@ def convert(d: Path, usgs: Path, dest: Path) -> None:
         for bx, by in group:
             (work / "land" / f"{bx}_{by}.parquet").unlink(missing_ok=True)
         _union(work, group, clean=True)
-    if bad := _bad_seams(work):
-        raise_issues([f"invalid seam {a} {b}" for a, b in bad], "s2coast_seams")
+    _check_land(work)
     with _conn() as conn:
         conn.execute(f"""--sql
             COPY (
