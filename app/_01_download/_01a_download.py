@@ -1,4 +1,4 @@
-"""Download OSM land polygons and reefs, USGS land polygons, and LSIB boundary lines.
+"""Download OSM land and reefs, USGS land, S2Coast coastline, and LSIB boundary lines.
 
 Each source is fetched into ``{source}.new/`` and swapped in only once complete.
 """
@@ -23,6 +23,7 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 
 from app.config import (
     LAND_OSM_URL,
+    LAND_S2COAST_URL,
     LAND_USGS_URL,
     LSIB_META_URL,
     LSIB_NS,
@@ -30,8 +31,11 @@ from app.config import (
     OSM_REEFS,
     OVERPASS_URL,
     PARQUET_OPTS,
+    S2COAST_RECORD_URL,
     download_dir,
 )
+
+from . import _01b_s2coast
 
 logger = getLogger(__name__)
 # Written last in a source folder: marks a fetched and converted copy.
@@ -134,6 +138,16 @@ def _fetch_usgs(usgs: Path) -> None:
     (usgs / ".date").write_text(_usgs_date(usgs))
 
 
+@_retry
+def _fetch_s2coast(s2coast: Path) -> None:
+    with Client(timeout=Timeout(60, connect=30)) as client:
+        r = client.get(S2COAST_RECORD_URL, headers={"Accept": "application/json"})
+        r.raise_for_status()
+    date = r.json()["metadata"]["publication_date"]
+    _download_zip(s2coast, LAND_S2COAST_URL)
+    (s2coast / ".date").write_text(date)
+
+
 def _wp_layer(gpkg: Path) -> str:
     """Return the un-generalized World Polygons layer (e.g. ``DoS_WP_11_4``)."""
     with sqlite3.connect(gpkg) as db:
@@ -200,6 +214,9 @@ def _sources(conn: DuckDBPyConnection, name: str, d: Path) -> dict[Path, str]:
 
 def _convert(name: str, d: Path) -> None:
     """Write each download of source ``name`` as CRS84 GeoParquet with ``geom``."""
+    if name == "s2coast":
+        _01b_s2coast.convert(d, download_dir / "usgs", d / "land.parquet")
+        return
     with connect() as conn:
         conn.execute("LOAD spatial")
         conn.execute("SET geometry_always_xy = true")
@@ -253,12 +270,29 @@ def _swap_in(name: str) -> None:
     rmtree(old, ignore_errors=True)
 
 
+def _rebuild_live(name: str) -> None:
+    """Convert the live copy of ``name`` again, swapping in only a finished result."""
+    live = download_dir / name
+    land = live / "land.parquet"
+    tmp = live / "land.new.parquet"
+    _01b_s2coast.convert(live, download_dir / "usgs", tmp)
+    tmp.replace(land)
+
+
 def main() -> None:
     """Download required input datasets, keeping the last good copy of any that fail."""
-    jobs = {"lsib": _fetch_lsib, "osm": _fetch_osm_all, "usgs": _fetch_usgs}
+    jobs = {
+        "lsib": _fetch_lsib,
+        "osm": _fetch_osm_all,
+        "usgs": _fetch_usgs,
+        "s2coast": _fetch_s2coast,
+    }
     with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
         futures = {n: pool.submit(_fetch_staged, n, fn) for n, fn in jobs.items()}
     fresh = [n for n, f in futures.items() if f.result()]
+    # S2Coast land is built from the live World Polygons, so it follows usgs.
     for name in fresh:
         _swap_in(name)
+    if "usgs" in fresh and "s2coast" not in fresh:
+        _rebuild_live("s2coast")
     logger.info("download: %d of %d fetched %s", len(fresh), len(jobs), fresh)

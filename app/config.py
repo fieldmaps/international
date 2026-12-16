@@ -24,6 +24,8 @@ def _bool_flag(env_var: str) -> dict:
     }
 
 
+ALL_LANDS = ("osm", "usgs", "s2coast")
+
 parser = ArgumentParser(description="Generate ADM0 boundary datasets.")
 parser.add_argument("--debug", **_bool_flag("DEBUG"))
 parser.add_argument(
@@ -34,8 +36,8 @@ parser.add_argument(
 parser.add_argument(
     "--land",
     default=getenv("LAND"),
-    choices=["osm", "usgs"],
-    help="Process only one land source (default: both). Speeds up iteration.",
+    choices=ALL_LANDS,
+    help="Process only one land source (default: all). Speeds up iteration.",
 )
 parser.add_argument("--push", **_bool_flag("PUSH"))
 args = parser.parse_args()
@@ -55,6 +57,10 @@ LAND_OSM_URL = (
     "https://osmdata.openstreetmap.de/download/land-polygons-complete-4326.zip"
 )
 LAND_USGS_URL = "https://data.geodata.state.gov/WorldPolygons.zip"
+LAND_S2COAST_URL = "https://zenodo.org/api/records/17092775/files/S2Coast2023_ERSIShapeFile_vector.zip/content"
+S2COAST_RECORD_URL = "https://zenodo.org/api/records/17092775"
+# Width of the strip along S2Coast's OSM-sourced coastline filled from World Polygons.
+S2COAST_PATCH_M = 300
 LSIB_URL = "https://data.geodata.state.gov/LSIB.gpkg"
 LSIB_META_URL = "https://geodata.state.gov/geonetwork/srv/api/records/3bdb81a0-c1b9-439a-a0b1-85dac30c59b2"
 OVERPASS_URL = "https://overpass-api.de/api/interpreter"
@@ -62,8 +68,11 @@ OVERPASS_URL = "https://overpass-api.de/api/interpreter"
 OSM_REEFS = {"way": (43145194, 43145209), "relation": (18554868,)}
 # Spots where LSIB vertices sit just off the land source's matching vertex.
 LSIB_SNAP = {"usgs": [(-58.2438, -34.1748)]}
+# Spots where a land edge passes just off an LSIB vertex, leaving a sub-mm sea gap.
+LAND_SNAP = {"s2coast": [(-71.3337, 11.8504)]}
 SNAP_WINDOW = 1e-3
 SNAP_TOL = 1e-9
+LAND_SNAP_TOL = 1e-7
 
 # --- Export options ---
 PARQUET_OPTS = "(COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION V2)"
@@ -72,7 +81,6 @@ XY_TOLERANCE = 1e-8
 os.environ["OGR_ORGANIZE_POLYGONS"] = "ONLY_CCW"
 
 # --- Pipeline dimensions ---
-ALL_LANDS = ("osm", "usgs")
 lands = [args.land] if args.land else list(ALL_LANDS)
 world_views = ["intl", "all"]
 
@@ -101,6 +109,8 @@ CATALOG_DIR = {
     ("usgs", "all"): "cc0/disaggregated",
     ("osm", "intl"): "odbl/humanitarian",
     ("osm", "all"): "odbl/disaggregated",
+    ("s2coast", "intl"): "ccby/humanitarian",
+    ("s2coast", "all"): "ccby/disaggregated",
 }
 
 # --- Directories ---

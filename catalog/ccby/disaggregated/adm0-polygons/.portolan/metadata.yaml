@@ -1,0 +1,2 @@
+title: "ADM0 polygons (disaggregated view, CC-BY)"
+description: "Admin level 0 areas, one feature per row group, so filtering on `iso3` or `adm0_id` reads only the matching rows. Disaggregated view: disputed and autonomous areas as separate features. Coastlines from S2Coast-2023, with U.S. Department of State World Polygons where S2Coast has no data or uses OpenStreetMap, licensed CC-BY-4.0."
