@@ -5,7 +5,14 @@ from logging import getLogger
 
 from duckdb import DuckDBPyConnection
 
-from app.config import LSIB_SNAP, SNAP_TOL, SNAP_WINDOW, download_dir
+from app.config import (
+    LAND_SNAP,
+    LAND_SNAP_TOL,
+    LSIB_SNAP,
+    SNAP_TOL,
+    SNAP_WINDOW,
+    download_dir,
+)
 from app.utils import get_source_date, raise_issues, read_input
 
 logger = getLogger(__name__)
@@ -387,10 +394,41 @@ def _snap_lsib(conn: DuckDBPyConnection, land: str) -> None:
         log("LSIB snap near %s, %s: %d lines moved", hx, hy, n)
 
 
+def _snap_land(conn: DuckDBPyConnection, land: str) -> None:
+    """Snap land near each ``LAND_SNAP`` hint onto LSIB vertices."""
+    for hx, hy in LAND_SNAP.get(land, []):
+        env = (
+            f"ST_MakeEnvelope({hx - SNAP_WINDOW}, {hy - SNAP_WINDOW}, "
+            f"{hx + SNAP_WINDOW}, {hy + SNAP_WINDOW})"
+        )
+        snapped = f"ST_Snap(land.geom, ref.g, {LAND_SNAP_TOL})"
+        n = conn.execute(f"""--sql
+            WITH ref AS (
+                SELECT ST_Collect(list(p)) AS g FROM (
+                    SELECT UNNEST(ST_Dump(ST_Points(geom))).geom AS p
+                    FROM lsib_00 WHERE ST_Intersects(geom, {env})
+                ) WHERE ST_Intersects(p, {env})
+            )
+            UPDATE "{land}_land_00" AS land SET geom = {snapped}
+            FROM ref
+            WHERE ST_Intersects(land.geom, {env})
+            AND ST_AsWKB({snapped}) != ST_AsWKB(land.geom)
+        """).fetchall()[0][0]
+        invalid = conn.execute(f"""--sql
+            SELECT count(*) FROM "{land}_land_00"
+            WHERE ST_Intersects(geom, {env}) AND NOT ST_IsValid(geom)
+        """).fetchall()[0][0]
+        if invalid:
+            raise_issues([f"land near {hx}, {hy} invalid after snap"], "land_snap")
+        log = logger.info if n else logger.warning
+        log("land snap near %s, %s: %d polygons moved", hx, hy, n)
+
+
 def main(conn: DuckDBPyConnection, land: str) -> None:
     """Load LSIB plus the given land source into DuckDB."""
     _load_lsib(conn)
     _load_land(conn, land)
     _fix_land(conn, land)
     _snap_lsib(conn, land)
+    _snap_land(conn, land)
     logger.info("preprocessing %s", land)
