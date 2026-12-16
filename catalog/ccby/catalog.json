@@ -1,0 +1,46 @@
+{
+  "type": "Catalog",
+  "id": "ccby",
+  "stac_version": "1.1.0",
+  "title": "CC-BY (S2Coast-2023)",
+  "description": "Coastlines from S2Coast-2023, a 10 m Sentinel-2 coastline (Duan et al., doi:10.5281/zenodo.17092775), with U.S. Department of State World Polygons where S2Coast has no data or uses OpenStreetMap. CC-BY-4.0.",
+  "links": [
+    {
+      "rel": "root",
+      "href": "../catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "parent",
+      "href": "../catalog.json",
+      "type": "application/json"
+    },
+    {
+      "rel": "agents",
+      "href": "./AGENTS.md",
+      "type": "text/markdown",
+      "title": "Agent/LLM usage guide"
+    },
+    {
+      "rel": "child",
+      "href": "./humanitarian/catalog.json",
+      "type": "application/json",
+      "title": "Humanitarian view"
+    },
+    {
+      "rel": "describedby",
+      "href": "./README.md",
+      "type": "text/markdown",
+      "title": "Human-readable documentation"
+    },
+    {
+      "rel": "child",
+      "href": "./disaggregated/catalog.json",
+      "type": "application/json",
+      "title": "Disaggregated view"
+    }
+  ],
+  "stac_extensions": [
+    "https://schemas.portolan-sdi.org/portolan/v0.3.0/schema.json"
+  ]
+}

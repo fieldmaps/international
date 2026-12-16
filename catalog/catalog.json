@@ -2,7 +2,7 @@
   "type": "Catalog",
   "id": "international",
   "stac_version": "1.1.0",
-  "description": "Admin level 0 boundaries built from the U.S. Department of State's LSIB boundary lines combined with either State Department World Polygons (CC0) or OpenStreetMap land polygons (ODbL). Each source comes in a humanitarian and a disaggregated view, as GeoParquet polygons, lines and points with PMTiles. Catalog metadata is CC0-1.0; data licenses are set per folder: cc0/ is CC0-1.0, odbl/ is ODbL-1.0.\n\n## Access\n\nEach file downloads from `https://data.source.coop/fieldmaps/international/{license}/{view}/adm0-{type}/adm0_{type}.parquet`. `{license}` is `cc0` or `odbl`, `{view}` is `humanitarian` or `disaggregated`, and `{type}` is `polygons`, `lines` or `points`. Files from `cc0/` and `odbl/` combined in one output fall under ODbL. GeoParquet and PMTiles support HTTP range requests, so tools can read them in place.\n\n```sh\ncurl -O https://data.source.coop/fieldmaps/international/cc0/humanitarian/adm0-polygons/adm0_polygons.parquet\n```\n\nDuckDB fetches only the columns and row groups a query needs. Polygons hold one area per row group. This query reads Kenya from the 723 MB file in about 2 seconds:\n\n```sql\nINSTALL spatial;\nLOAD spatial;\nSELECT iso3, adm0_name, geometry\nFROM 'https://data.source.coop/fieldmaps/international/cc0/humanitarian/adm0-polygons/adm0_polygons.parquet'\nWHERE iso3 = 'KEN';\n```\n\nThe `.pmtiles` file beside each GeoParquet streams map tiles the same way.",
+  "description": "Admin level 0 boundaries built from the U.S. Department of State's LSIB boundary lines combined with State Department World Polygons (CC0), OpenStreetMap land polygons (ODbL) or the S2Coast-2023 Sentinel-2 coastline (CC-BY). Each source comes in a humanitarian and a disaggregated view, as GeoParquet polygons, lines and points with PMTiles. Catalog metadata is CC0-1.0; data licenses are set per folder: cc0/ is CC0-1.0, odbl/ is ODbL-1.0, ccby/ is CC-BY-4.0.\n\n## Access\n\nEach file downloads from `https://data.source.coop/fieldmaps/international/{license}/{view}/adm0-{type}/adm0_{type}.parquet`. `{license}` is `cc0`, `odbl` or `ccby`, `{view}` is `humanitarian` or `disaggregated`, and `{type}` is `polygons`, `lines` or `points`. Files from `odbl/` combined with any other folder fall under ODbL; files from `ccby/` combined with `cc0/` fall under CC-BY-4.0. GeoParquet and PMTiles support HTTP range requests, so tools can read them in place.\n\n```sh\ncurl -O https://data.source.coop/fieldmaps/international/cc0/humanitarian/adm0-polygons/adm0_polygons.parquet\n```\n\nDuckDB fetches only the columns and row groups a query needs. Polygons hold one area per row group. This query reads Kenya from the 723 MB file in about 2 seconds:\n\n```sql\nINSTALL spatial;\nLOAD spatial;\nSELECT iso3, adm0_name, geometry\nFROM 'https://data.source.coop/fieldmaps/international/cc0/humanitarian/adm0-polygons/adm0_polygons.parquet'\nWHERE iso3 = 'KEN';\n```\n\nThe `.pmtiles` file beside each GeoParquet streams map tiles the same way.",
   "links": [
     {
       "rel": "self",
@@ -49,6 +49,12 @@
       "href": "./_assets/logo-512.png",
       "type": "image/png",
       "title": "FieldMaps logo"
+    },
+    {
+      "rel": "child",
+      "href": "./ccby/catalog.json",
+      "type": "application/json",
+      "title": "CC-BY (S2Coast-2023)"
     }
   ],
   "title": "FieldMaps International Administrative Boundaries",
