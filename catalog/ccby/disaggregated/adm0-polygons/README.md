@@ -33,6 +33,8 @@ Admin level 0 areas, one feature per row group, so filtering on `iso3` or `adm0_
 | region1_nm | string |  |
 | status_cd | int64 |  |
 | status_nm | string |  |
+| label_cd | int64 |  |
+| label_nm | string |  |
 | wld_date | date32[day] |  |
 | wld_update | date32[day] |  |
 | wld_land | string |  |
@@ -43,8 +45,8 @@ Admin level 0 areas, one feature per row group, so filtering on `iso3` or `adm0_
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_polygons.parquet | 972.0 MB | 12206ef8ffbd... |
-| ./adm0_polygons.pmtiles | 443.4 MB | 1220fb495188... |
+| ./adm0_polygons.parquet | 972.2 MB | 1220c6fe322b... |
+| ./adm0_polygons.pmtiles | 454.7 MB | 12202dcc6460... |
 | ./styles/default.json | 471 B | 1220b6aea724... |
 | ./adm0_polygons.thumb.jpg | 33.3 KB | 1220c001fd7c... |
 
