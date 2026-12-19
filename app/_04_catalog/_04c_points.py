@@ -4,34 +4,14 @@ from logging import getLogger
 
 from duckdb import DuckDBPyConnection
 
-from app.config import world_views
-
 logger = getLogger(__name__)
 
 
 def main(conn: DuckDBPyConnection, land: str, world: str) -> None:
-    """Compute label points as maximum inscribed circle centers."""
-    polygons_in = f"{land}_polygons_01_p_{world}"
-    out = f"{land}_points_01_{world}"
-    attrs = f"{land}_attributes_points"
-
+    """Compute a label point per polygon as its maximum inscribed circle center."""
     conn.execute(f"""--sql
-        CREATE OR REPLACE TABLE "{out}" AS
-        WITH centers AS (
-            SELECT id,
-                   ST_MaximumInscribedCircle(geom).center AS geom
-            FROM "{polygons_in}"
-        )
-        SELECT b.* EXCLUDE (wld_view, wld_notes),
-               '{world}' AS wld_view, b.wld_notes, a.geom
-        FROM centers AS a
-        JOIN "{attrs}" AS b ON a.id = b.id
-        WHERE b."label_{world}" IS DISTINCT FROM 0
+        CREATE OR REPLACE TABLE "{land}_points_01_{world}" AS
+        SELECT * REPLACE (ST_MaximumInscribedCircle(geom).center AS geom)
+        FROM "{land}_polygons_01_p_{world}"
     """)
-
-    for wld in world_views:
-        conn.execute(f'ALTER TABLE "{out}" DROP COLUMN IF EXISTS "a_{wld}"')
-        conn.execute(f'ALTER TABLE "{out}" DROP COLUMN IF EXISTS "p_{wld}"')
-        conn.execute(f'ALTER TABLE "{out}" DROP COLUMN IF EXISTS "label_{wld}"')
-
     logger.info("%s_%s", land, world)

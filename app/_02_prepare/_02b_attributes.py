@@ -5,7 +5,7 @@ from logging import getLogger
 import pandas as pd
 from duckdb import DuckDBPyConnection
 
-from app.config import input_dir
+from app.config import LABEL_NAMES, input_dir
 from app.utils import get_source_date
 
 logger = getLogger(__name__)
@@ -35,6 +35,11 @@ def main(conn: DuckDBPyConnection, land: str) -> None:
             iso3 = df.columns[df.columns.str.match(r"[ab]_iso3_")]
             df[iso3] = df[iso3].astype("string")
         if geom == "points":
+            labels = df[df.columns[df.columns.str.startswith("label_")]]
+            bad = ~(labels.isna() | labels.isin(list(LABEL_NAMES))).all(axis=1)
+            if bad.any():
+                msg = f"{file.name}: unknown label code, id {list(df['id'][bad])}"
+                raise ValueError(msg)
             df["adm0_src"] = df["id"]
             df["adm0_id"] = df["adm0_src"] + "-" + land_date.replace("-", "")
             df["iso3_grp"] = df["iso3_grp"].combine_first(df["iso3"])

@@ -80,6 +80,9 @@ PARQUET_OPTS = "(COMPRESSION ZSTD, COMPRESSION_LEVEL 15, GEOPARQUET_VERSION V2)"
 XY_TOLERANCE = 1e-8
 os.environ["OGR_ORGANIZE_POLYGONS"] = "ONLY_CCW"
 
+# label_{world} codes in adm0_points.csv, blank meaning 1.
+LABEL_NAMES = {1: "Overview", 2: "Detail", 3: "None"}
+
 # --- Pipeline dimensions ---
 lands = [args.land] if args.land else list(ALL_LANDS)
 world_views = ["intl", "all"]

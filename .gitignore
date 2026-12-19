@@ -17,6 +17,7 @@ inputs/polygon_decisions.json
 
 catalog/**/*.parquet
 catalog/**/*.pmtiles
+catalog/**/*.pmtiles.partial
 catalog/**/*.thumb.*
 catalog/.portolan/.versions.lock
 catalog/**/versions.json

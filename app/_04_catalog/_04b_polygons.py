@@ -4,7 +4,7 @@ from logging import getLogger
 
 from duckdb import DuckDBPyConnection
 
-from app.config import world_views
+from app.config import LABEL_NAMES, world_views
 
 logger = getLogger(__name__)
 
@@ -12,6 +12,8 @@ logger = getLogger(__name__)
 def main(conn: DuckDBPyConnection, land: str, world: str) -> None:
     """Dissolve polygons by world-view IDs and join attributes."""
     attrs = f"{land}_attributes_points"
+    label_cd = f'COALESCE(b."label_{world}", 1)::BIGINT'
+    names = " ".join(f"WHEN {cd} THEN '{nm}'" for cd, nm in LABEL_NAMES.items())
     for output, geom_keys in [("voronoi", ["a"]), ("polygons", ["p", "a"])]:
         for geom in geom_keys:
             other = "a"
@@ -33,7 +35,12 @@ def main(conn: DuckDBPyConnection, land: str, world: str) -> None:
                     FROM renamed
                     GROUP BY id
                 )
-                SELECT b.* EXCLUDE (wld_view, wld_notes),
+                SELECT b.* EXCLUDE (
+                           wld_date, wld_update, wld_land, wld_view, wld_notes
+                       ),
+                       {label_cd} AS label_cd,
+                       CASE {label_cd} {names} END AS label_nm,
+                       b.wld_date, b.wld_update, b.wld_land,
                        '{world}' AS wld_view, b.wld_notes, a.geom
                 FROM dissolved AS a
                 LEFT JOIN "{attrs}" AS b ON a.id = b.id

@@ -1,6 +1,6 @@
 # ADM0 points (disaggregated view, CC0)
 
-One label point per admin level 0 area. Disaggregated view: disputed and autonomous areas as separate features. Coastlines from U.S. Department of State World Polygons, licensed CC0-1.0.
+One label point per admin level 0 area, with label_cd for which maps to label it on (1 Overview, 2 Detail, 3 None). Disaggregated view: disputed and autonomous areas as separate features. Coastlines from U.S. Department of State World Polygons, licensed CC0-1.0.
 
 ## Spatial Coverage
 
@@ -33,6 +33,8 @@ One label point per admin level 0 area. Disaggregated view: disputed and autonom
 | region1_nm | string |  |
 | status_cd | int64 |  |
 | status_nm | string |  |
+| label_cd | int64 |  |
+| label_nm | string |  |
 | wld_date | date32[day] |  |
 | wld_update | date32[day] |  |
 | wld_land | string |  |
@@ -43,8 +45,8 @@ One label point per admin level 0 area. Disaggregated view: disputed and autonom
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_points.parquet | 23.1 KB | 12207440e2f4... |
-| ./adm0_points.pmtiles | 949.8 KB | 1220a9b02cc7... |
+| ./adm0_points.parquet | 23.7 KB | 1220df5cdfe8... |
+| ./adm0_points.pmtiles | 1015.8 KB | 1220c5e95b03... |
 | ./adm0_points.thumb.jpg | 8.0 KB | 1220739195c7... |
 | ./styles/default.json | 460 B | 1220e3e5ed54... |
 

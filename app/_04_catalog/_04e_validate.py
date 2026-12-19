@@ -93,19 +93,11 @@ def main(conn: DuckDBPyConnection, land: str, world: str) -> None:
     if has_invalid_coverage(conn, polygons, gap_width=XY_TOLERANCE):
         issues.append(f"{polygons}: overlaps or gaps between country polygons")
 
-    attrs = f"{land}_attributes_points"
     points_n, polygons_p_n = conn.execute(f"""--sql
-        SELECT
-            (SELECT COUNT(*) FROM "{points}"),
-            (SELECT COUNT(*) FROM "{polygons_p}" AS p
-             LEFT JOIN "{attrs}" AS b ON p.id = b.id
-             WHERE b."label_{world}" IS DISTINCT FROM 0)
+        SELECT (SELECT COUNT(*) FROM "{points}"), (SELECT COUNT(*) FROM "{polygons_p}")
     """).fetchall()[0]
     if points_n != polygons_p_n:
-        issues.append(
-            f"{points}: {points_n} rows but {polygons_p} has {polygons_p_n} "
-            "(join to attributes dropped rows)"
-        )
+        issues.append(f"{points}: {points_n} rows but {polygons_p} has {polygons_p_n}")
 
     raise_issues(issues, f"{land}_{world}_validate")
     logger.info("%s_%s", land, world)

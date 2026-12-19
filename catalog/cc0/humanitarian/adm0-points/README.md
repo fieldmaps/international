@@ -1,10 +1,10 @@
 # ADM0 points (humanitarian view, CC0)
 
-One label point per admin level 0 area. Humanitarian view: disputed and autonomous areas grouped with a neighbouring area. Coastlines from U.S. Department of State World Polygons, licensed CC0-1.0.
+One label point per admin level 0 area, with label_cd for which maps to label it on (1 Overview, 2 Detail, 3 None). Humanitarian view: disputed and autonomous areas grouped with a neighbouring area. Coastlines from U.S. Department of State World Polygons, licensed CC0-1.0.
 
 ## Spatial Coverage
 
-- **Bounding Box**: [-176.1967482, -78.0596179, 177.9620247, 78.7033489]
+- **Bounding Box**: [-179.0559455, -78.0596179, 177.9620247, 80.8262258]
 
 ## Temporal Coverage
 
@@ -33,6 +33,8 @@ One label point per admin level 0 area. Humanitarian view: disputed and autonomo
 | region1_nm | string |  |
 | status_cd | int64 |  |
 | status_nm | string |  |
+| label_cd | int64 |  |
+| label_nm | string |  |
 | wld_date | date32[day] |  |
 | wld_update | date32[day] |  |
 | wld_land | string |  |
@@ -43,8 +45,8 @@ One label point per admin level 0 area. Humanitarian view: disputed and autonomo
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_points.parquet | 20.2 KB | 122051d87332... |
-| ./adm0_points.pmtiles | 781.7 KB | 1220d8aeeaca... |
+| ./adm0_points.parquet | 23.1 KB | 12201ed85916... |
+| ./adm0_points.pmtiles | 979.5 KB | 1220e20a6add... |
 | ./adm0_points.thumb.jpg | 8.0 KB | 1220e8e7986f... |
 | ./styles/default.json | 460 B | 1220e3e5ed54... |
 

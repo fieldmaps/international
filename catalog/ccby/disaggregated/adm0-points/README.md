@@ -1,6 +1,6 @@
 # ADM0 points (disaggregated view, CC-BY)
 
-One label point per admin level 0 area. Disaggregated view: disputed and autonomous areas as separate features. Coastlines from S2Coast-2023, with U.S. Department of State World Polygons where S2Coast has no data or uses OpenStreetMap, licensed CC-BY-4.0.
+One label point per admin level 0 area, with label_cd for which maps to label it on (1 Overview, 2 Detail, 3 None). Disaggregated view: disputed and autonomous areas as separate features. Coastlines from S2Coast-2023, with U.S. Department of State World Polygons where S2Coast has no data or uses OpenStreetMap, licensed CC-BY-4.0.
 
 ## Spatial Coverage
 
@@ -33,6 +33,8 @@ One label point per admin level 0 area. Disaggregated view: disputed and autonom
 | region1_nm | string |  |
 | status_cd | int64 |  |
 | status_nm | string |  |
+| label_cd | int64 |  |
+| label_nm | string |  |
 | wld_date | date32[day] |  |
 | wld_update | date32[day] |  |
 | wld_land | string |  |
@@ -43,8 +45,8 @@ One label point per admin level 0 area. Disaggregated view: disputed and autonom
 
 | File | Size | Checksum |
 |------|------|----------|
-| ./adm0_points.parquet | 23.1 KB | 12200deaf025... |
-| ./adm0_points.pmtiles | 972.4 KB | 122061548fe2... |
+| ./adm0_points.parquet | 23.8 KB | 1220e4d28a50... |
+| ./adm0_points.pmtiles | 1.0 MB | 122077ebeda7... |
 | ./styles/default.json | 460 B | 1220e3e5ed54... |
 | ./adm0_points.thumb.jpg | 11.2 KB | 1220e8f72740... |
 
